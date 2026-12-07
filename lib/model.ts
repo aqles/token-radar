@@ -257,7 +257,7 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it. */
-export const MODEL_VERSION = 'radar-7';
+export const MODEL_VERSION = 'radar-8';
 
 /**
  * The realistic airdrop-pool share: the fraction of a launch's implied value a farmer

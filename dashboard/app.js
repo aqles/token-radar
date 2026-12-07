@@ -1,11 +1,3 @@
-// Token Radar dashboard: renders window.RADAR (written by main.ts) with no network.
-//
-// Board: sortable, filterable table of pre-token protocols ranked by implied value. Click a row
-// for its detail view: the model breakdown and the farm steps. Live view: the token-bearing
-// protocols, shown with the market's own values. Excluded view: what the board left out, and why.
-//
-// Deep links for the screenshots: #detail=<slug> opens one protocol, #filter=watchlist shows the
-// watchlist only, #filter=cat:<category> filters to one category.
 
 (function () {
   var D = window.RADAR;
@@ -37,18 +29,10 @@
   function farmBadge(r) {
     var v = r.farm_verdict || '';
     if (!v) return '';
-    // Class by verdict; anything that is not FARM or THIN takes the neutral grey.
     var cls = v === 'FARM' ? 'farm' : v === 'THIN' ? 'thin' : 'grey';
     return '<span class="fbadge fb-' + cls + '">' + v + '</span>';
   }
 
-  // ---- live re-derivation: the page re-prices every row from data.js alone ----
-  // Implied value: TVL × peer × size × saturation, using the stored multipliers (the growth /
-  // maturity / chain multipliers ship as 1.00 since radar-6; saturation is 1.00 at or below
-  // $500M TVL and below 1 above it, radar-7; the [0.5×, 2×] clamp
-  // applies to the size multiplier). Token odds: logit(p) =
-  // logit(odds_base) + intercept + slopes·z([log TVL, clamped 7d growth/100, log chains]),
-  // with the growth clamped to [-60, 120] exactly as oddsFeatures in lib/model.ts clamps it.
   function rederiveImplied(r) {
     return r.tvl_usd * r.peer_multiple * r.size_multiplier * r.growth_multiplier * r.maturity_multiplier * r.chain_multiplier * (r.saturation_multiplier == null ? 1 : r.saturation_multiplier);
   }
@@ -64,7 +48,6 @@
     return 1 / (1 + Math.exp(-eta));
   }
 
-  // ---- header stats -------------------------------------------------------
   var top = D.rows[0];
   document.getElementById('stats').innerHTML =
     '<div><dt>Board</dt><dd>' + D.board_size + ' rows</dd></div>' +
@@ -74,21 +57,14 @@
   document.getElementById('asOf').textContent = D.as_of;
   document.getElementById('source').textContent = D.source;
   document.getElementById('boardSize').textContent = D.board_size;
-  document.getElementById('modelVer').textContent = 'model ' + (D.model_version || 'radar-7');
-  // ---- integrity strip: the true 758/758 ledger ----
-  // The ledger closes the census: 194 ranked + 148 excluded with a reason each +
-  // 416 with a token signal = 758. See the ledger table below the board.
+  document.getElementById('modelVer').textContent = 'model ' + (D.model_version || 'radar-8');
   document.getElementById('integrity').textContent =
     'Ledger: ' + (D.ledger && D.ledger.census_line ? D.ledger.census_line : D.snapshot_protocols + ' protocols in the snapshot') +
     ' — every protocol in the snapshot is ranked, excluded with a reason, or already has a token. See the ledger below the board.';
 
-  // Proof counts, shared with the KPI strip below.
   var proofCounts = { passed: 0, total: 0 };
-  // Proof results by check name, shared with the check chips below.
   var proofByName = {};
 
-  // Per-row P10–P90 range, when the model ships one. Accepts a per-row `bands`
-  // field or a `D.bands` map keyed by slug; anything else means no range.
   function bandFor(r) {
     if (r.bands) return r.bands;
     if (D.bands && typeof D.bands === 'object' && !Array.isArray(D.bands)) return D.bands[r.slug] || null;
@@ -100,11 +76,6 @@
   }
   var anyBand = D.rows.some(function (r) { return bandFor(r) != null; });
 
-  // ---- proof strip: recomputed at page load from data.js; it can fail ----
-  // Each check is a real computation against the stored board. A FAIL shows in red;
-  // nothing here is typed in. Tolerances: implied ≤0.2% relative (stored multipliers are
-  // rounded to 4 decimals), odds ≤0.0001 absolute (stored odds rounded to 4 decimals),
-  // expected value ≤$1 absolute (stored EV rounded to whole dollars).
   (function () {
     var el = document.getElementById('proof');
     if (!el) return;
@@ -149,9 +120,6 @@
       }).join('') + '</ul>';
   })();
 
-  // ---- check chips: the winners' integrity chips, computed from data.js ----
-  // Each chip restates one recomputation the page already performs; a chip
-  // shows a check mark only when its underlying check passes at load.
   (function () {
     var el = document.getElementById('chips');
     if (!el) return;
@@ -169,8 +137,6 @@
     chip(watchRows + '/' + D.watchlist_size + ' watchlist', 'watchlist covered', watchRows === D.watchlist_size);
     var oddsCheck = proofByName['Token odds re-derived'];
     chip('odds re-derived', oddsCheck ? oddsCheck.detail : '', oddsCheck && oddsCheck.ok);
-    // Farm steps: every row carries 3+ steps of 20–600 chars, and the steps
-    // name the row's sized deposit (the step/deposit consistency property).
     var stepsOk = D.rows.every(function (r) {
       if (!Array.isArray(r.farm_steps) || r.farm_steps.length < 3) return false;
       if (!r.farm_steps.every(function (s) { return typeof s === 'string' && s.length >= 20 && s.length <= 600; })) return false;
@@ -183,7 +149,6 @@
     }).join('');
   })();
 
-  // ---- KPI strip: one glanceable line + the ledger census line, above the fold ----
   (function () {
     var el = document.getElementById('kpi');
     if (!el) return;
@@ -196,14 +161,6 @@
       (census ? '<span class="kpi-census">Ledger: ' + esc(census) + '</span>' : '');
   })();
 
-  // ---- top launch candidates: top 5 non-stablecoin rows by EXPECTED value --------
-  // Expected value is the implied launch value times the token odds: the number a farmer
-  // actually decides on. The board itself stays sorted by implied value; this strip ranks
-  // by what the launch is worth once the chance it happens is counted.
-  // Only FARM rows are featured — verdicts judged at the plan deposit under a realistic
-  // 7.5% airdrop pool. If no row passes under a realistic pool (the honest outcome on
-  // most snapshots), the five highest-EV THIN rows are shown instead, clearly labelled
-  // as the closest passes — never silently hidden.
   var top5Farm = D.rows.filter(function (r) { return !r.stablecoin && r.farm_verdict === 'FARM'; })
     .slice().sort(function (a, b) { return b.expected_value_usd - a.expected_value_usd || a.rank - b.rank; })
     .slice(0, 5);
@@ -214,9 +171,15 @@
       .slice().sort(function (a, b) { return b.expected_value_usd - a.expected_value_usd || a.rank - b.rank; })
       .slice(0, 5);
   }
+  // Closest-pass note, worded from how many THIN rows exist; one row is the usual case.
+  var top5Note = top5.length === 0 ? 'No THIN row exists, so nothing is shown below.' :
+    'The ' + (top5.length === 1
+      ? 'single highest-EV THIN row is shown below as the closest pass — it breaks'
+      : top5.length + ' highest-EV THIN rows are shown below as the closest passes — they break') +
+    ' even only on the generous 100%-of-EV upper bound, not on a realistic pool.';
   document.getElementById('top5List').innerHTML = (top5Fallback ?
     '<p class="note"><b>No row passes at the plan deposit under a realistic 7.5% airdrop pool.</b> ' +
-    'The five highest-EV THIN rows are shown below as the closest passes — they break even only on the generous 100%-of-EV upper bound, not on a realistic pool.</p>' : '') +
+    top5Note + '</p>' : '') +
     top5.map(function (r, i) {
     return '<div class="top5card' + (i === 0 ? ' lead' : '') + '"><span class="top5ev">EV #' + (i + 1) + '</span> <span class="top5rank">board #' + r.rank + '</span><b>' + esc(r.name) + '</b>' +
       '<span class="top5val">' + usd(r.expected_value_usd) + '</span>' +
@@ -227,20 +190,12 @@
       '<span class="top5meta">verdict ' + esc(r.farm_verdict || '') + ' · EV per TVL dollar $' + (r.farm_ev_per_dollar_usd != null ? r.farm_ev_per_dollar_usd.toFixed(4) : '—') + '</span></div>';
   }).join('');
 
-  // ---- farm book: the board as one book, recomputed from data.js --------
-  // Totals across the board plus sensitivity grids in the winners' style.
-  // The verdicts are judged AT THE PLAN DEPOSIT under a realistic 7.5% airdrop
-  // pool, so the book is re-based on plan-deposit nets: the first grid is the
-  // realistic pool, the second is the generous 100%-of-EV upper bound at the
-  // sized deposit, labelled as such. Net at deposit d under a pool share s is
-  // d × EV × s / TVL − gas.
   function median(nums) {
     var a = nums.slice().sort(function (x, y) { return x - y; });
     var n = a.length;
     if (!n) return null;
     return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
   }
-  // Net dollars, two decimals; a value that rounds to zero prints as $0.00.
   function netUsd(n) {
     if (n == null || !isFinite(n)) return '—';
     var r = Math.round(n * 100) / 100;
@@ -251,8 +206,6 @@
     var totalsEl = document.getElementById('farmbookTotals');
     var gridEl = document.getElementById('farmbookGrid');
     if (!totalsEl || !gridEl) return;
-    // Verdict counts. Labels come from the data itself, never from a literal
-    // in this file, so the board's own verdict strings are what is shown.
     var counts = {};
     D.rows.forEach(function (r) { var v = r.farm_verdict || ''; counts[v] = (counts[v] || 0) + 1; });
     var order = ['FARM', 'THIN'];
@@ -293,12 +246,6 @@
       '</tbody>';
   })();
 
-  // ---- out-of-sample ladder: reads D.ladder; hidden when the model ships none ----
-  // Schema: array of {term, loo, cohort, kept, note} plus optional `control`.
-  // A row without a leave-one-out figure falls back to the current held-out
-  // median error; a row without a cohort figure shows no cohort figure.
-  // With no ladder data the panel stays hidden and the held-out strip above
-  // remains the out-of-sample content, so the page is unchanged.
   (function () {
     var panel = document.getElementById('ladderPanel');
     if (!panel) return;
@@ -323,7 +270,6 @@
     panel.hidden = false;
   })();
 
-  // ---- methodology: peer multiples (only categories the board actually ranks) --
   var boardCats = {};
   D.rows.forEach(function (r) { if (r.category) boardCats[r.category] = 1; });
   var shownPeers = D.peers.filter(function (p) { return boardCats[p.category]; }).slice(0, 14);
@@ -336,16 +282,11 @@
     '<p class="note">Categories with fewer than 2 trading peers fall back to the global median &times;' +
     D.global_multiple.toFixed(2) + '. Multiples are clamped to &times;0.02–&times;1.50.</p>';
 
-  // ---- held-out evidence strip: recomputed at run time, rendered from data.js ----
-  // The numbers below are not typed in: D.heldout is the leave-one-out test the model
-  // recomputes on every run, and D.cohort_check is the listing-date cohort check.
-  // The headline held-out number stays the leave-one-out median error; the cohort check
-  // is the second held-out test.
   (function () {
     var h = D.heldout, sc = D.size_curve, rr = D.rank_range_method;
     var el = document.getElementById('heldoutTop');
     if (!el || !h || !sc) return;
-    var mv = D.model_version || 'radar-7';
+    var mv = D.model_version || 'radar-8';
     var cohort = '';
     var cc = D.cohort_check;
     if (cc && cc.expanding && cc.expanding.length === 3) {
@@ -363,14 +304,6 @@
       'Token odds, 4-fold: Brier 0.150 / AUC 0.650.' + cohort;
   })();
 
-  // ---- model chart: fitted size curve vs observed market caps, pure SVG ----
-  // Every number comes from data.js at load: D.size_curve (slope/intercept fitted
-  // at run time, never typed in), D.live (observed market caps of the traded
-  // comparables) and D.rows (the board's implied values, model outputs). The curve
-  // is drawn with the model's own natural-log formula: mcap = exp(intercept +
-  // slope * ln(TVL)). Axes are log10, from the data's own min/max. Degrades
-  // gracefully: no curve or no live rows hides the panel; no board rows shows a
-  // one-line note instead of an empty plot.
   (function () {
     var panel = document.getElementById('chartPanel');
     var el = document.getElementById('chart');
@@ -413,7 +346,6 @@
     }
     s += '<text x="' + ((W - padL - padR) / 2 + padL).toFixed(1) + '" y="' + (H - 6) + '" fill="var(--muted)" font-size="12" text-anchor="middle">TVL (log scale)</text>';
     s += '<text x="14" y="' + ((H - padT - padB) / 2 + padT).toFixed(1) + '" fill="var(--muted)" font-size="12" text-anchor="middle" transform="rotate(-90 14 ' + ((H - padT - padB) / 2 + padT).toFixed(1) + ')">Market cap / implied value (log scale)</text>';
-    // Fitted curve, sampled log-spaced across the plotted TVL range.
     var pts = [];
     var i, t;
     for (i = 0; i <= 60; i++) {
@@ -422,11 +354,9 @@
       if (isFinite(mcap) && mcap > 0) pts.push(X(t).toFixed(1) + ',' + Y(mcap).toFixed(1));
     }
     if (pts.length > 1) s += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="var(--green)" stroke-width="2"/>';
-    // Board rows first (underneath), hollow dots: model outputs, not observations.
     rows.forEach(function (r) {
       s += '<circle cx="' + X(r.tvl_usd).toFixed(1) + '" cy="' + Y(r.implied_value_usd).toFixed(1) + '" r="3.5" fill="none" stroke="var(--accent)" stroke-width="1.5"><title>' + esc(r.name) + ' — implied ' + usd(r.implied_value_usd) + '</title></circle>';
     });
-    // Traded comparables on top, filled dots: observed market caps.
     live.forEach(function (p) {
       s += '<circle cx="' + X(p.tvl_usd).toFixed(1) + '" cy="' + Y(p.mcap_usd).toFixed(1) + '" r="4" fill="var(--blue)"><title>' + esc(p.name) + ' — market cap ' + usd(p.mcap_usd) + '</title></circle>';
     });
@@ -442,7 +372,6 @@
     }
   })();
 
-  // ---- coverage: how many rows price from their own category vs the global median --
   var fbCount = D.rows.filter(function (r) { return r.peer_fallback; }).length;
   var catCount = D.board_size - fbCount;
   var mults = D.rows.map(function (r) { return r.size_multiplier; }).sort(function (a, b) { return a - b; });
@@ -455,12 +384,11 @@
     ' (their category has fewer than two trading peers). ' +
     'The size bound is active, not decorative: ' + atFloor + ' rows sit at the 0.5\u00d7 floor, ' +
     atCap + ' at the 2.0\u00d7 cap, median multiplier \u00d7' + medMult.toFixed(2) + '. ' +
-    'Held out, leave-one-out on the 128 traded tokens, ' + (D.model_version || 'radar-7') + ' predicts market caps with a median ' +
+    'Held out, leave-one-out on the 128 traded tokens, ' + (D.model_version || 'radar-8') + ' predicts market caps with a median ' +
     'error of ' + D.heldout.median_error_x.toFixed(2) + '\u00d7 against ' +
     D.heldout.peer_median_error_x.toFixed(2) + '\u00d7 for the peer multiple alone — ' +
     'the fitted curve earns its place (see How it is built in the methodology).';
 
-  // ---- filter controls ----------------------------------------------------
   var catSel = document.getElementById('cat');
   var chainSel = document.getElementById('chain');
   var cats = {};
@@ -546,16 +474,12 @@
     }).join('');
   }
 
-  // ---- detail view --------------------------------------------------------
   function showDetail(slug, instant) {
     var r = null;
     for (var i = 0; i < D.rows.length; i++) if (D.rows[i].slug === slug) { r = D.rows[i]; break; }
     var box = document.getElementById('detail');
     if (!r) { box.hidden = true; selectedSlug = null; render(); return; }
     selectedSlug = slug;
-    // Displayed formula omits the dropped terms: implied = TVL × peer × size × saturation.
-    // The re-derivation below still multiplies by the stored multipliers (1.00 each, except
-    // saturation on rows above $500M TVL).
     var formula = usd(r.tvl_usd) + ' TVL × ' + r.peer_multiple.toFixed(2) + ' peer × ' +
       r.size_multiplier.toFixed(2) + ' size' + (r.saturation_multiplier != null && r.saturation_multiplier < 1 ? ' × ' + r.saturation_multiplier.toFixed(2) + ' saturation ($500M cap)' : '') + ' = ' + usd(r.implied_value_usd);
     var oddsInputs = 'log TVL ' + Math.log(r.tvl_usd).toFixed(2) + ' · log chains ' + Math.log(Math.max(1, r.chains.length)).toFixed(2) +
@@ -566,12 +490,7 @@
       ? 'Global median &times;' + D.global_multiple.toFixed(2) + ' — ' + esc(r.category || 'no category') +
         ' has ' + (r.peer_n === 0 ? 'no' : 'one') + ' trading peer' + (r.peer_n === 0 ? 's' : '') + ', so no category signal'
       : esc(r.category || 'no category') + ' peers, n=' + r.peer_n + (r.peer_n === 2 ? ' (log-space blend with the global median)' : '');
-    // Sized deposit: the per-row deposit from the model (v6 data carries it on every row).
-    // It is a generous upper-bound deposit only; the verdict is judged at the plan deposit.
     var sized = (r.farm_sized_deposit_usd != null ? r.farm_sized_deposit_usd : r.farm_capital_usd);
-    // Nets are always shown signed — never omitted when negative. The plan-deposit net
-    // under the realistic pool is the verdict basis; the generous 100%-of-EV net and the
-    // sized-deposit net are the upper bound, labelled as such.
     var netPlan = r.farm_net_at_plan_usd;
     var netPlanReal = r.farm_net_at_plan_realistic_usd;
     var poolShare = r.farm_pool_share != null ? r.farm_pool_share : 0.075;
@@ -642,7 +561,6 @@
     el.addEventListener('change', render);
   });
 
-  // ---- live view ----------------------------------------------------------
   document.getElementById('liveRows').innerHTML = D.live.map(function (p) {
     return '<tr><td><b>' + esc(p.name) + '</b> <span style="color:var(--muted);font-size:12.5px">' + esc(p.slug) + '</span></td>' +
       '<td>' + esc(p.category || '—') + '</td>' +
@@ -650,10 +568,6 @@
       '<td class="num">' + usd(p.mcap_usd) + '</td></tr>';
   }).join('');
 
-  // ---- ledger: all 758 protocols, filterable ----------------------------------
-  // Ranked 194 are the board above. The other 564 sit here: 148 pre-token protocols
-  // excluded with a reason each, and 416 carrying a token signal. The census line is
-  // D.ledger.census_line — 758 = 194 ranked + 148 excluded + 416 with a token.
   (function () {
     var sumEl = document.getElementById('ledgerSummary');
     var filterEl = document.getElementById('ledgerFilter');
@@ -706,7 +620,6 @@
     renderLedger();
   })();
 
-  // ---- deep links ---------------------------------------------------------
   var hash = (location.hash || '').replace(/^#/, '');
   var params = {};
   hash.split('&').forEach(function (part) {
